@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ .Title }} | {{ site.Title }}</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to main content</a>
+  <header>
+    <p class="brand"><a href="/">{{ site.Title }}</a></p>
+    <nav aria-label="Main">
+      <ul>
+        {{- $here := .RelPermalink }}
+        {{- range site.Menus.main }}
+        <li><a href="{{ .URL }}"{{ if eq $here .URL }} aria-current="page"{{ end }}>{{ .Name }}</a></li>
+        {{- end }}
+      </ul>
+    </nav>
+  </header>
+  <main id="main" tabindex="-1">
+    {{- block "main" . }}{{ end }}
+  </main>
+  <footer>
+    <p>{{ site.Title }} runs on software we host ourselves. Private: members only.</p>
+  </footer>
+</body>
+</html>

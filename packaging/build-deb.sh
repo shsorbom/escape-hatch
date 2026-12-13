@@ -6,7 +6,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$HERE")"
-VERSION="${VERSION:-1.0.0}"
+VERSION="${VERSION:-1.2.0}"
 OUT="${1:-$ROOT}"
 mkdir -p "$OUT"
 
@@ -19,13 +19,13 @@ mkdir -p "$PKG/DEBIAN" "$PKG/opt/escape-hatch" "$PKG/usr/sbin" "$PKG/usr/share/d
 # --- application files (everything except packaging, secrets, data, build output)
 tar -C "$ROOT" \
     --exclude='./packaging' --exclude='./.env' --exclude='./data' \
-    --exclude='./admin-keys.txt' --exclude='./site/node_modules' --exclude='./site/_site' \
+    --exclude='./admin-keys.txt' --exclude='./site/public' --exclude='./site/resources' \
     --exclude='*.deb' --exclude='*.zip' \
     -cf - . | tar -C "$PKG/opt/escape-hatch" -xf -
 
 find "$PKG/opt" -type d -exec chmod 755 {} +
 find "$PKG/opt" -type f -exec chmod 644 {} +
-chmod 755 "$PKG/opt/escape-hatch/setup.sh" "$PKG/opt/escape-hatch/bootstrap.sh" \
+chmod 755 "$PKG/opt/escape-hatch/setup.sh" "$PKG/opt/escape-hatch/build-site.sh" "$PKG/opt/escape-hatch/bootstrap.sh" \
           "$PKG/opt/escape-hatch/harden.sh" "$PKG/opt/escape-hatch/scripts/create-mumble-channels.py"
 
 # --- command, docs

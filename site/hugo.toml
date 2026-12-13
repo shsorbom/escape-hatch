@@ -1,0 +1,36 @@
+# Site settings. Real values come from ../.env when you run ../build-site.sh;
+# the values below are what you see when previewing in a desktop app.
+baseURL = "/"
+languageCode = "en-US"
+title = "Our Support Group"
+disableKinds = ["taxonomy", "term", "RSS", "sitemap"]
+enableRobotsTXT = false
+
+[params]
+  # Written in page text as example.org / friends@example.org; the build swaps in these.
+  domain = "example.org"
+  contactemail = "friends@example.org"
+
+[markup.goldmark.renderer]
+  unsafe = true      # allow the HTML tables used in some pages
+
+[[menus.main]]
+  name = "Services"
+  url = "/"
+  weight = 1
+[[menus.main]]
+  name = "News"
+  url = "/news/"
+  weight = 2
+[[menus.main]]
+  name = "Element setup"
+  url = "/setup/element/"
+  weight = 3
+[[menus.main]]
+  name = "Mumble setup"
+  url = "/setup/mumble/"
+  weight = 4
+[[menus.main]]
+  name = "Get a friend code"
+  url = "/contact/"
+  weight = 5

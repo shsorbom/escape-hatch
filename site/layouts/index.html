@@ -1,0 +1,10 @@
+{{ define "main" -}}
+{{ partial "content.html" . }}
+<h2>Latest news</h2>
+<ul class="plain">
+  {{- range first 3 (where site.RegularPages "Section" "news").ByDate.Reverse }}
+  <li><a href="{{ .RelPermalink }}">{{ .Title }}</a> <span class="muted">({{ .Date.Format "January 2, 2006" }})</span></li>
+  {{- end }}
+</ul>
+<p><a href="/news/">All news</a></p>
+{{- end }}

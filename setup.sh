@@ -57,7 +57,7 @@ fi
 
 # ---- 2. render configs -----------------------------------------------------
 mkdir -p data/synapse data/rendered data/botamusique/config data/botamusique/music \
-         data/certbot/conf data/certbot/www data/nginx-logs data/stickerpicker
+         data/certbot/conf data/certbot/www data/nginx-logs data/stickerpicker data/site
 
 echo "==> Rendering configs"
 envsubst '${DOMAIN} ${COMMUNITY_NAME}' < element/config.json.template > data/rendered/element-config.json
@@ -106,7 +106,10 @@ fi
 
 # ---- 5. start everything ---------------------------------------------------
 echo "==> Starting the stack"
-docker compose up -d --build
+# Home page: built from site/ (Hugo) into data/site/, served by the "site" container.
+./build-site.sh || echo "WARNING: home page build failed; the rest of the stack will still start. Fix and run ./build-site.sh."
+
+docker compose up -d
 ./bootstrap.sh
 
 # ---- 6. fail2ban -----------------------------------------------------------

@@ -4,27 +4,14 @@ Self-hosted chat for the group: Matrix (Synapse + Element Web + Element Call), M
 (+ web client + music bot), and a small home page, all in one Docker Compose stack on a
 single DigitalOcean droplet.
 
-## DICLAIMER:
-I vibe-coded this project with Claude, using Sonnet Medium. I have verified that the following peices of the project work: 
-* LetsEncrypt, 
-* Synapse, 
-* Element Web, 
-* Muble Server
-* Mumble Web interface
-
-I have not tested fail2ban jails, or the debian packaging yet.
-
-(yes, I know having debian packaging and docker in the same project is redundant, but I like debconf setup workflows)
-
-USE THIS PROJECT AT YOUR OWN RISK. It is a personal project, and not suitable for professional deployments.
-
-I will most likely drop mumble support soon, because livekit seems to have all the features I am looking for in Element Call
+> **Status:** written and statically checked, **not yet deployed**. The first real deploy is the
+> real test. Read "Known risks" before you promise anything to the group.
 
 ## What you get
 
 | URL / port | Service |
 |---|---|
-| `https://DOMAIN` | Home page (Eleventy static site): service list, news blog, setup guides, friend-code contact page |
+| `https://DOMAIN` | Home page (Hugo static site): service list, news blog, setup guides, friend-code contact page |
 | `https://chat.DOMAIN` | Element Web |
 | `https://matrix.DOMAIN` | Synapse (client API only) |
 | `https://rtc.DOMAIN` | Element Call backend (LiveKit + JWT service) |
@@ -33,11 +20,27 @@ I will most likely drop mumble support soon, because livekit seems to have all t
 | `https://stickers.DOMAIN` | Sticker picker files |
 | `7881/tcp`, `50100-50200/udp` | Element Call media |
 
-### Notes on registering domains
+## How your spec maps to the config
 
-At present, each subdomain requires its own A-record. Domain wildcards do not work. LetsEncrypt will fail during setup unless all of the subdomains above are listed with your DNS provider
-
-
+| Requirement | Where it lives |
+|---|---|
+| One master password = friend code for Element sign-up **and** Mumble | `FRIEND_CODE` in `.env`. Becomes a Synapse registration token (`bootstrap.sh`) and the Mumble server password (`docker-compose.yml`) |
+| Federation fully disabled | `synapse/homeserver.yaml.template`: empty `federation_domain_whitelist`, no federation port published, `/_matrix/federation` returns 403 in nginx (one exception, see Known risks #1) |
+| No public room index | `enable_room_list_search: false`, deny-all publication rules, no public rooms over federation or without auth |
+| Sign-up by invite code | `registration_requires_token: true` |
+| Auto-join General space + room | `auto_join_rooms`; `bootstrap.sh` creates `#general-space` and `#general` and links them |
+| E2EE off by default, can be turned on | `encryption_enabled_by_default_for_room_type: "off"` (Synapse) + `io.element.e2ee.default: false` in `/.well-known/matrix/client` (nginx) |
+| Image uploads <= 5 MB | `max_upload_size: 5M` (nginx allows 6m so Synapse gives the friendly error) |
+| Read markers off by default | `setting_defaults.sendReadReceipts: false` in Element config |
+| No server index for other servers | Element `room_directory.servers` lists only your domain; `disable_custom_urls` |
+| Labs video rooms on by default | `features` block in `element/config.json.template` |
+| Mumble: defaults + Music and Teleconference channels, password but no forced registration | `MUMBLE_CONFIG_*` env + `scripts/create-mumble-channels.py` |
+| Music bot: web password, pinned version | `botamusique/configuration.ini.template`, `BOTAMUSIQUE_TAG` in `.env`, update check disabled |
+| Root page: service list with URL + port, Element/Mumble Web links, contact page, blog, mobile install steps | `site/` (Hugo) |
+| fail2ban on login endpoints | `fail2ban/` (Matrix login via nginx log, Mumble bad password via Mumble log, sshd) + nginx rate limit on login |
+| SSH keys only | `harden.sh` |
+| Bots setup TBD | Not included. Add as extra compose services later |
+| Minecraft later | Commented-out `minecraft` service in `docker-compose.yml` |
 
 ## Install as a Debian package (Ubuntu 24.04 / Debian 12)
 
@@ -45,7 +48,7 @@ The `.deb` asks the setup questions for you (debconf), writes the settings, and 
 setup. Do the pre-flight decisions and DNS records first (steps 1-3 under "Option B" below), then:
 
 ```bash
-sudo apt install ./escape-hatch_1.0.0_all.deb      # use apt, not "dpkg -i"
+sudo apt install ./escape-hatch_1.2.0_all.deb      # use apt, not "dpkg -i"
 ```
 
 You will be asked for: domain, community name, administrator email, public contact email, first
@@ -103,11 +106,22 @@ docker compose logs -f synapse     # logs for one service
 docker compose pull && docker compose up -d   # update (after bumping tags in .env)
 ```
 
-- **Publish news:** add a markdown file to `site/src/news/posts/`, then `docker compose up -d --build site`.
+- **Publish news / edit the website:** see "Editing the website" below.
 - **Rotate the friend code:** note the old code, edit `FRIEND_CODE` in `.env`, run `./setup.sh`, then `./bootstrap.sh --revoke OLD_CODE`. Existing members keep their accounts; Mumble users need the new password.
 - **Make someone else an admin:** Synapse admin API, or ask me for a helper script.
 - **Backups (do this before launch):** nightly `docker compose exec -T postgres pg_dump -U synapse synapse | gzip > backup.sql.gz`, plus copies of `data/synapse` (media and the signing key; **losing the key breaks the server identity**) and `.env`. Store them off the droplet. DigitalOcean droplet backups are a cheap extra layer.
 - **Sticker pack:** nginx serves `data/stickerpicker/` at `https://stickers.DOMAIN`. Build packs with [maunium/stickerpicker](https://github.com/maunium/stickerpicker), copy its web output there, and follow that project's README to activate the widget. Activation is per person, so plan on a short how-to post for members.
+
+## Editing the website
+
+The website is a [Hugo](https://gohugo.io) site in `site/`, shipped inside this bundle. `setup.sh` builds it into `data/site/` (using a throwaway Hugo container, nothing to install), and the `site` container serves that folder.
+
+- **Pages** are markdown files in `site/content/`: `_index.md` (home page, services table), `contact.md`, `setup/element.md`, `setup/mumble.md`.
+- **News** posts are markdown files in `site/content/news/`. Copy `2026-12-12-welcome.md`, change the title, `date` and `summary`, and write the post below the `---` lines.
+- **Look and menu:** `site/static/css/style.css`, `site/layouts/`, and the `[[menus.main]]` entries in `site/hugo.toml`.
+- **Write the domain as `example.org`**, the contact email as `friends@example.org` and the group name as `Our Support Group`: the build swaps in your real values from `.env`. That also makes the site look right in any Hugo desktop editor or `hugo server` preview.
+- **Apply changes:** edit on your computer, copy the `site/` folder to `/opt/escape-hatch/site/` on the droplet (for example `rsync -av site/ root@YOUR_DOMAIN:/opt/escape-hatch/site/`), then run `sudo /opt/escape-hatch/build-site.sh` (or `sudo escape-hatch site` if you installed the .deb). No restart needed.
+- The Hugo version is pinned by `HUGO_IMAGE` (default `hugomods/hugo:base-0.112.7`); set it in `.env` to use a different one.
 
 ## Known risks (please read)
 
@@ -121,5 +135,22 @@ docker compose pull && docker compose up -d   # update (after bumping tags in .e
 8. **Accessibility:** none of the web clients are guaranteed to work with every assistive setup. Have a few members with different setups test Element and Mumble before launch.
 9. **Mumble uses a self-signed certificate**, so clients show a one-time warning. Fixable later by pointing Mumble at the Let's Encrypt certificate.
 10. **Not load-tested.** Large video calls through a small droplet will strain CPU and bandwidth; Element Call is best for small meetings.
+
+## Files
+
+```
+docker-compose.yml            the whole stack
+.env.example                  all settings and version pins
+setup.sh / bootstrap.sh       first-time setup / in-app setup (both re-runnable)
+harden.sh                     SSH keys only, firewall, Docker, fail2ban install
+nginx/templates/              reverse proxy, TLS, .well-known, rate limits
+synapse/ element/ livekit/    service configs
+botamusique/                  music bot config template
+scripts/                      Mumble channel creator
+fail2ban/                     filters and jails
+site/                         Hugo website source (content/, layouts/, static/, hugo.toml)
+build-site.sh                 builds site/ into data/site/ (served by the site container)
+packaging/                    Debian package sources (debconf questions, scripts) + build-deb.sh
+```
 
 

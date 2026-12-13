@@ -15,6 +15,7 @@ Usage: sudo escape-hatch COMMAND [ARGS]
   credentials            show the friend code and the generated admin passwords
   rotate-code NEWCODE    change the friend code and revoke the old one
   harden [KEYFILE]       SSH keys only, firewall, automatic updates (see README first!)
+  site                   rebuild the website after editing site/ (see README)
   bootstrap [ARGS]       re-create the default accounts/rooms/channels (safe to repeat)
   compose ARGS...        run "docker compose ARGS" inside the project folder
   reconfigure            re-ask the setup questions (dpkg-reconfigure escape-hatch)
@@ -41,6 +42,7 @@ case "$cmd" in
     status|ps)  need_env; exec docker compose ps ;;
     logs)       need_env; exec docker compose logs --tail 100 "$@" ;;
     compose)    need_env; exec docker compose "$@" ;;
+    site)       need_env; exec ./build-site.sh ;;
     bootstrap)  need_env; exec ./bootstrap.sh "$@" ;;
     harden)     exec ./harden.sh "$@" ;;
     reconfigure) exec dpkg-reconfigure escape-hatch ;;

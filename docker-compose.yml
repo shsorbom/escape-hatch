@@ -110,13 +110,14 @@ services:
 
   # ------------------------------------------------------- Web front door
   site:
-    build:
-      context: ./site
-      args:
-        DOMAIN: ${DOMAIN}
-        COMMUNITY_NAME: ${COMMUNITY_NAME}
-        CONTACT_EMAIL: ${CONTACT_EMAIL}
+    # Plain web server for the home page. The files live in ./data/site: setup.sh
+    # builds the Hugo site in ./site into it (./build-site.sh). No restart needed
+    # after rebuilding.
+    image: nginx:1.27-alpine
     restart: unless-stopped
+    volumes:
+      - ./data/site:/usr/share/nginx/html:ro
+      - ./site/nginx-site.conf:/etc/nginx/conf.d/default.conf:ro
 
   nginx:
     image: nginx:1.27-alpine

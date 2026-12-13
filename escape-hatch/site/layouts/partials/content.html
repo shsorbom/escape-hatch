@@ -1,0 +1,6 @@
+{{- /* Page text is written with example.org, friends@example.org and "Our Support Group";
+       the build swaps in the real values from hugo.toml / .env. */ -}}
+{{- $body := replace .Content "friends@example.org" site.Params.contactemail -}}
+{{- $body = replace $body "example.org" site.Params.domain -}}
+{{- $body = replace $body "Our Support Group" site.Title -}}
+{{- $body | safeHTML -}}

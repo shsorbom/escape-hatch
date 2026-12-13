@@ -3,7 +3,7 @@ escape-hatch for Debian / Ubuntu
 
 Install (answers are asked through debconf):
 
-    sudo apt install ./escape-hatch_1.0.0_all.deb
+    sudo apt install ./escape-hatch_1.2.0_all.deb
 
 Unattended install with preseeded answers:
 
@@ -18,7 +18,7 @@ Unattended install with preseeded answers:
     escape-hatch escape-hatch/run_setup boolean true
     EOF
     sudo debconf-set-selections answers.txt
-    sudo DEBIAN_FRONTEND=noninteractive apt install -y ./escape-hatch_1.0.0_all.deb
+    sudo DEBIAN_FRONTEND=noninteractive apt install -y ./escape-hatch_1.2.0_all.deb
 
 Day to day:
 
