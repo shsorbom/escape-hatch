@@ -2,7 +2,7 @@
 # the values below are what you see when previewing in a desktop app.
 baseURL = "/"
 languageCode = "en-US"
-title = "Our Support Group"
+title = "Our Support Group, powered by Hugo"
 disableKinds = ["taxonomy", "term", "RSS", "sitemap"]
 enableRobotsTXT = false
 
