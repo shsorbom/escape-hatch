@@ -1,0 +1,113 @@
+#!/bin/sh
+# debconf configuration script: asks the questions and validates the answers.
+# Runs before the package is unpacked, so it may only use POSIX sh and base tools.
+set -e
+. /usr/share/debconf/confmodule
+db_version 2.0 || true
+
+APP=/opt/escape-hatch
+ENVF="$APP/.env"
+
+# --- read a value from an existing .env (used to pre-fill on reconfigure) ----
+env_get() {
+    [ -f "$ENVF" ] || return 0
+    v=$(sed -n "s/^$1=\"\(.*\)\"[[:space:]]*\$/\1/p" "$ENVF" | head -n 1)
+    if [ -z "$v" ]; then
+        v=$(sed -n "s/^$1=\([^[:space:]#\"]*\).*/\1/p" "$ENVF" | head -n 1)
+    fi
+    printf '%s' "$v"
+}
+
+prefill() { # question ENV_KEY
+    val=$(env_get "$2")
+    if [ -n "$val" ]; then db_set "$1" "$val"; fi
+}
+
+# --- validators: return 0 when OK; set REASON when not ------------------------
+v_domain() {
+    case "$1" in
+        example.org|example.com|example.net)
+            REASON="Please use your own domain name, not the example one."; return 1 ;;
+    esac
+    if printf '%s' "$1" | grep -Eq '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$'; then
+        return 0
+    fi
+    REASON="Enter a lowercase domain name such as example.org (no http://, no slashes, no spaces)."
+    return 1
+}
+v_name() {
+    case "$1" in
+        '') REASON="The community name cannot be empty."; return 1 ;;
+        *'"'*|*'$'*|*'\'*|*'`'*)
+            REASON="The name cannot contain these characters: \" \$ \\ \`"; return 1 ;;
+    esac
+    if [ "${#1}" -gt 60 ]; then REASON="Keep the name to 60 characters or fewer."; return 1; fi
+    return 0
+}
+v_email() {
+    if printf '%s' "$1" | grep -Eq '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'; then return 0; fi
+    REASON="Enter a valid email address such as friends@example.org."
+    return 1
+}
+v_user() {
+    if printf '%s' "$1" | grep -Eq '^[a-z0-9._=-]{1,32}$'; then return 0; fi
+    REASON="Use 1 to 32 characters: lowercase letters, digits and . _ = -"
+    return 1
+}
+v_code() {
+    [ -z "$1" ] && return 0
+    if printf '%s' "$1" | grep -Eq '^[A-Za-z0-9._~-]{8,64}$'; then return 0; fi
+    REASON="The friend code must be 8 to 64 characters: letters, digits and . _ ~ - (no spaces)."
+    return 1
+}
+v_any() { return 0; }
+
+# --- ask a question until the answer validates -------------------------------
+# (With a preseeded, non-interactive install an invalid answer cannot be
+# corrected, so after 10 attempts we stop with a clear message.)
+ask() { # question validator
+    q="$1"; check="$2"; tries=0
+    while :; do
+        db_input high "$q" || true
+        db_go || true
+        db_get "$q"
+        REASON=""
+        if "$check" "$RET"; then return 0; fi
+        tries=$((tries + 1))
+        if [ "$tries" -ge 10 ]; then
+            echo "escape-hatch: invalid answer for $q: $REASON" >&2
+            exit 1
+        fi
+        db_subst escape-hatch/bad_input REASON "$REASON"
+        db_input critical escape-hatch/bad_input || true
+        db_go || true
+        db_fset "$q" seen false
+    done
+}
+
+# Pre-fill from the current installation, if there is one (dpkg-reconfigure).
+prefill escape-hatch/domain DOMAIN
+prefill escape-hatch/community_name COMMUNITY_NAME
+prefill escape-hatch/admin_email ADMIN_EMAIL
+prefill escape-hatch/contact_email CONTACT_EMAIL
+prefill escape-hatch/matrix_admin_user MATRIX_ADMIN_USER
+
+ask escape-hatch/domain v_domain
+ask escape-hatch/community_name v_name
+ask escape-hatch/admin_email v_email
+
+# Default the public contact address to the administrator address.
+db_get escape-hatch/contact_email
+if [ -z "$RET" ]; then
+    db_get escape-hatch/admin_email
+    db_set escape-hatch/contact_email "$RET"
+fi
+ask escape-hatch/contact_email v_email
+
+ask escape-hatch/matrix_admin_user v_user
+ask escape-hatch/friend_code v_code
+ask escape-hatch/staging v_any
+ask escape-hatch/run_setup v_any
+
+db_go || true
+exit 0

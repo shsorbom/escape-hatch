@@ -1,0 +1,68 @@
+Template: escape-hatch/domain
+Type: string
+Description: Domain name for your community:
+ Enter the main domain name, for example "example.org".
+ .
+ Before the setup can get certificates, create DNS "A" records pointing at
+ this server's public IP address for the domain itself and for each of these
+ names: chat, matrix, rtc, voice, bot and stickers (for example
+ chat.example.org).
+
+Template: escape-hatch/community_name
+Type: string
+Default: Our Support Group
+Description: Name of your community:
+ This name appears on the home page and in the Element login screen.
+
+Template: escape-hatch/admin_email
+Type: string
+Description: Administrator email address:
+ Let's Encrypt uses this address for certificate expiry notices. A shared
+ group mailbox is best.
+
+Template: escape-hatch/contact_email
+Type: string
+Description: Public contact email address:
+ Shown on the home page's "request a friend code" page. Leave unchanged to use
+ the administrator address.
+
+Template: escape-hatch/matrix_admin_user
+Type: string
+Default: admin
+Description: Username for the first administrator account:
+ The first Matrix account is created with this username and becomes the server
+ administrator. Use lowercase letters, digits and . _ = - only. A random
+ password is generated; show it afterwards with "sudo escape-hatch credentials".
+
+Template: escape-hatch/friend_code
+Type: password
+Description: Friend code (shared password):
+ The friend code is needed to create a Matrix account and is also the Mumble
+ server password. Use 8 to 64 characters: letters, digits and . _ ~ -
+ .
+ Leave this blank to generate a random code (or to keep the current one when
+ reconfiguring).
+
+Template: escape-hatch/staging
+Type: boolean
+Default: false
+Description: Use Let's Encrypt test certificates?
+ Test certificates have no rate limits, which is useful for a dry run, but web
+ browsers do not trust them. Choose "no" for a real deployment. If you ran a
+ test earlier, choosing "no" replaces the test certificates with real ones.
+
+Template: escape-hatch/run_setup
+Type: boolean
+Default: true
+Description: Run the full setup now?
+ If you choose yes, the package will request certificates, download and start
+ the services and create the first accounts. This takes several minutes and
+ needs the DNS records to be in place already.
+ .
+ If you choose no, only the configuration is saved. Run "sudo escape-hatch
+ setup" when you are ready.
+
+Template: escape-hatch/bad_input
+Type: error
+Description: Invalid value
+ ${REASON}

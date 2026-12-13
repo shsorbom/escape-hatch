@@ -1,0 +1,23 @@
+# Botamusique overrides (anything not listed uses the bot's built-in defaults).
+[server]
+host = mumble
+port = 64738
+password = ${FRIEND_CODE}
+
+[bot]
+username = Botamusique
+comment = Music bot. Say !help in the channel chat.
+# Do not call GitHub to check for updates: that check is what crashes the
+# bot on some versions.
+auto_check_update = False
+# Sit in the Music channel by default (created by bootstrap.sh)
+default_channel = Music
+
+[webinterface]
+enabled = True
+is_web_proxified = True
+listening_addr = 0.0.0.0
+listening_port = 8181
+auth_method = password
+user = ${BOT_WEB_USER}
+password = ${BOT_WEB_PASSWORD}

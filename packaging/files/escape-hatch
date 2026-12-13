@@ -1,0 +1,75 @@
+#!/bin/sh
+# escape-hatch: management command for Project Escape Hatch (run as root).
+set -e
+
+APP=/opt/escape-hatch
+
+usage() {
+    cat <<'EOF'
+Usage: sudo escape-hatch COMMAND [ARGS]
+
+  setup                  run (or re-run) the full setup: certificates, services, accounts
+  setup-test             same, but with Let's Encrypt TEST certificates (dry run)
+  status                 show the running services
+  logs [SERVICE]         show logs (add -f to follow), e.g.  escape-hatch logs -f synapse
+  credentials            show the friend code and the generated admin passwords
+  rotate-code NEWCODE    change the friend code and revoke the old one
+  harden [KEYFILE]       SSH keys only, firewall, automatic updates (see README first!)
+  bootstrap [ARGS]       re-create the default accounts/rooms/channels (safe to repeat)
+  compose ARGS...        run "docker compose ARGS" inside the project folder
+  reconfigure            re-ask the setup questions (dpkg-reconfigure escape-hatch)
+
+Files live in /opt/escape-hatch (settings in .env, data in data/).
+EOF
+}
+
+cmd="${1:-help}"
+[ $# -gt 0 ] && shift
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "Please run as root:  sudo escape-hatch $cmd" >&2
+    exit 1
+fi
+[ -d "$APP" ] || { echo "$APP not found; is the package installed?" >&2; exit 1; }
+cd "$APP"
+
+need_env() { [ -f .env ] || { echo "No .env yet. Run: sudo dpkg-reconfigure escape-hatch" >&2; exit 1; }; }
+
+case "$cmd" in
+    setup)      need_env; ESCAPE_HATCH_PKG=1; export ESCAPE_HATCH_PKG; exec ./setup.sh "$@" ;;
+    setup-test) need_env; ESCAPE_HATCH_PKG=1; LE_STAGING=1; export ESCAPE_HATCH_PKG LE_STAGING; exec ./setup.sh "$@" ;;
+    status|ps)  need_env; exec docker compose ps ;;
+    logs)       need_env; exec docker compose logs --tail 100 "$@" ;;
+    compose)    need_env; exec docker compose "$@" ;;
+    bootstrap)  need_env; exec ./bootstrap.sh "$@" ;;
+    harden)     exec ./harden.sh "$@" ;;
+    reconfigure) exec dpkg-reconfigure escape-hatch ;;
+    credentials)
+        need_env
+        ( set -a; . ./.env; set +a
+          echo "Home page:               https://$DOMAIN"
+          echo "Friend code:             $FRIEND_CODE"
+          echo "Matrix admin account:    @$MATRIX_ADMIN_USER:$DOMAIN"
+          echo "Matrix admin password:   $MATRIX_ADMIN_PASSWORD"
+          echo "Mumble SuperUser pass:   $MUMBLE_SUPERUSER_PASSWORD"
+          echo
+          echo "(These are stored in $APP/.env, readable by root only.)" )
+        ;;
+    rotate-code)
+        need_env
+        new="${1:-}"
+        if ! printf '%s' "$new" | grep -Eq '^[A-Za-z0-9._~-]{8,64}$'; then
+            echo "Usage: escape-hatch rotate-code NEWCODE" >&2
+            echo "NEWCODE: 8-64 characters, letters digits . _ ~ -  (no spaces)" >&2
+            exit 1
+        fi
+        old=$(sed -n 's/^FRIEND_CODE=\([^[:space:]#]*\).*/\1/p' .env | head -n 1)
+        sed -i "s|^FRIEND_CODE=.*|FRIEND_CODE=$new|" .env
+        ESCAPE_HATCH_PKG=1; export ESCAPE_HATCH_PKG
+        ./setup.sh
+        if [ -n "$old" ] && [ "$old" != "$new" ]; then ./bootstrap.sh --revoke "$old"; fi
+        echo "Friend code changed. Mumble users need the new code as the server password."
+        ;;
+    help|-h|--help) usage ;;
+    *)  echo "Unknown command: $cmd" >&2; usage >&2; exit 1 ;;
+esac

@@ -1,0 +1,105 @@
+# Synapse config for Project Escape Hatch. Rendered by setup.sh; placeholders are filled from .env.
+
+server_name: "${DOMAIN}"
+public_baseurl: "https://matrix.${DOMAIN}/"
+pid_file: /data/homeserver.pid
+report_stats: false
+
+listeners:
+  # Client API (what Element and phone apps talk to)
+  - port: 8008
+    tls: false
+    type: http
+    x_forwarded: true
+    bind_addresses: ['0.0.0.0']
+    resources:
+      - names: [client]
+        compress: false
+  # Federation resource, reachable ONLY through the single nginx rule for the
+  # call service's identity check. Not published to the internet.
+  - port: 8009
+    tls: false
+    type: http
+    x_forwarded: true
+    bind_addresses: ['0.0.0.0']
+    resources:
+      - names: [federation]
+        compress: false
+
+database:
+  name: psycopg2
+  args:
+    user: synapse
+    password: "${POSTGRES_PASSWORD}"
+    database: synapse
+    host: postgres
+    cp_min: 5
+    cp_max: 10
+
+log_config: "/data/${DOMAIN}.log.config"
+media_store_path: /data/media_store
+signing_key_path: "/data/${DOMAIN}.signing.key"
+
+macaroon_secret_key: "${SYNAPSE_MACAROON_SECRET}"
+form_secret: "${SYNAPSE_FORM_SECRET}"
+registration_shared_secret: "${SYNAPSE_REGISTRATION_SECRET}"
+
+# ------------------------------------------------------------ No federation
+# Empty whitelist = this server talks to no other Matrix servers, ever.
+federation_domain_whitelist: []
+trusted_key_servers: []
+suppress_key_server_warning: true
+
+# ------------------------------------------------- No public lookup of rooms
+enable_room_list_search: false
+allow_public_rooms_over_federation: false
+allow_public_rooms_without_auth: false
+room_list_publication_rules:
+  - action: deny
+
+# ------------------------------------------ Sign-up only with the friend code
+enable_registration: true
+registration_requires_token: true
+# Safe because every registration still needs the token above.
+enable_registration_without_verification: true
+allow_guest_access: false
+
+# Everyone lands in the General space + #general room (created by bootstrap.sh).
+auto_join_rooms:
+  - "#general-space:${DOMAIN}"
+  - "#general:${DOMAIN}"
+autocreate_auto_join_rooms: false
+
+# Members of a small private server can find each other by name.
+user_directory:
+  enabled: true
+  search_all_users: true
+
+# ------------------------------------------------------ Encryption off by default
+# New rooms and DMs are NOT encrypted unless someone turns it on.
+encryption_enabled_by_default_for_room_type: "off"
+
+# ------------------------------------------------------------------- Limits
+max_upload_size: 5M
+url_preview_enabled: false
+
+# ------------------------------------------------ Element Call (MatrixRTC)
+experimental_features:
+  msc3266_enabled: true   # room summary API (knocking on calls)
+  msc4222_enabled: true   # state_after in sync
+  msc4140_enabled: true   # delayed events (call membership timeouts)
+  msc4143_enabled: true   # MatrixRTC transports discovery
+
+max_event_delay_duration: 24h
+
+matrix_rtc:
+  transports:
+    - type: livekit
+      livekit_service_url: "https://rtc.${DOMAIN}/livekit/jwt"
+
+rc_message:
+  per_second: 0.5
+  burst_count: 30
+rc_delayed_event_mgmt:
+  per_second: 1
+  burst_count: 20

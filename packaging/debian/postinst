@@ -1,0 +1,107 @@
+#!/bin/sh
+# Writes /opt/escape-hatch/.env from the debconf answers, then (optionally)
+# runs the setup. Never fails the package install because of setup problems:
+# a half-configured package would block apt, so we warn instead.
+set -e
+. /usr/share/debconf/confmodule
+
+APP=/opt/escape-hatch
+ENVF="$APP/.env"
+
+set_kv() { # KEY VALUE  (VALUE is written exactly as given; already validated)
+    python3 - "$ENVF" "$1" "$2" <<'PYEOF'
+import re, sys
+path, key, val = sys.argv[1:4]
+lines = open(path).read().split("\n")
+out, done = [], False
+for line in lines:
+    if re.match(r"^%s=" % re.escape(key), line):
+        if not done:
+            out.append("%s=%s" % (key, val))
+            done = True
+    else:
+        out.append(line)
+if not done:
+    if out and out[-1] == "":
+        out.insert(len(out) - 1, "%s=%s" % (key, val))
+    else:
+        out.append("%s=%s" % (key, val))
+open(path, "w").write("\n".join(out))
+PYEOF
+}
+
+case "$1" in
+configure)
+    db_get escape-hatch/domain;            DOMAIN="$RET"
+    db_get escape-hatch/community_name;    NAME="$RET"
+    db_get escape-hatch/admin_email;       ADMIN_EMAIL="$RET"
+    db_get escape-hatch/contact_email;     CONTACT_EMAIL="$RET"
+    db_get escape-hatch/matrix_admin_user; ADMIN_USER="$RET"
+    db_get escape-hatch/friend_code;       FRIEND="$RET"
+    db_get escape-hatch/staging;           STAGING="$RET"
+    db_get escape-hatch/run_setup;         RUN_SETUP="$RET"
+
+    # Do not keep the friend code in the debconf database.
+    db_set escape-hatch/friend_code ""
+    db_fset escape-hatch/friend_code seen false
+
+    # From here on we print and run long commands: hand the terminal back.
+    db_stop
+
+    umask 077
+    [ -f "$ENVF" ] || cp "$APP/.env.example" "$ENVF"
+    chmod 600 "$ENVF"
+
+    set_kv DOMAIN "$DOMAIN"
+    set_kv COMMUNITY_NAME "\"$NAME\""
+    set_kv ADMIN_EMAIL "$ADMIN_EMAIL"
+    set_kv CONTACT_EMAIL "$CONTACT_EMAIL"
+    set_kv MATRIX_ADMIN_USER "$ADMIN_USER"
+    if [ -n "$FRIEND" ]; then
+        set_kv FRIEND_CODE "$FRIEND"
+    fi
+
+    # Run setup on a first install if asked, and always re-apply it when
+    # upgrading a deployment that has been set up before.
+    DO_SETUP=false
+    [ "$RUN_SETUP" = "true" ] && DO_SETUP=true
+    if [ -n "$2" ] && [ -f "$APP/data/.setup-done" ]; then DO_SETUP=true; fi
+
+    if [ "$DO_SETUP" = "true" ]; then
+        cd "$APP"
+
+        # Switching from test to real certificates: remove the test ones so
+        # setup requests real ones.
+        CERT="$APP/data/certbot/conf/live/$DOMAIN/fullchain.pem"
+        if [ "$STAGING" != "true" ] && [ -f "$CERT" ] && \
+           openssl x509 -in "$CERT" -noout -issuer 2>/dev/null | grep -qi 'staging'; then
+            echo "escape-hatch: replacing Let's Encrypt TEST certificates with real ones" >&2
+            rm -rf "$APP/data/certbot/conf/live" "$APP/data/certbot/conf/archive" "$APP/data/certbot/conf/renewal"
+        fi
+
+        if [ "$STAGING" = "true" ]; then LE_STAGING=1; export LE_STAGING; fi
+        ESCAPE_HATCH_PKG=1; export ESCAPE_HATCH_PKG
+
+        echo "escape-hatch: running setup (this can take several minutes)..." >&2
+        if ./setup.sh >&2 </dev/null; then
+            :
+        else
+            echo >&2
+            echo "escape-hatch: WARNING: setup did not finish. The package is installed and your" >&2
+            echo "answers are saved. Fix the problem shown above (often: DNS records not ready)" >&2
+            echo "and run:   sudo escape-hatch setup" >&2
+        fi
+    else
+        echo "escape-hatch: configuration saved to $ENVF" >&2
+        echo "escape-hatch: when DNS is ready, run:   sudo escape-hatch setup" >&2
+    fi
+    ;;
+abort-upgrade|abort-remove|abort-deconfigure)
+    ;;
+*)
+    echo "postinst called with unknown argument '$1'" >&2
+    exit 1
+    ;;
+esac
+
+exit 0

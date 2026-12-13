@@ -1,0 +1,21 @@
+Package: escape-hatch
+Version: @VERSION@
+Section: net
+Priority: optional
+Architecture: all
+Maintainer: Escape Hatch Admins <root@localhost>
+Installed-Size: @SIZE@
+Depends: debconf (>= 0.5) | debconf-2.0, docker.io | docker-ce, docker-compose-v2 | docker-compose-plugin, gettext-base, openssl, python3, curl, ca-certificates
+Recommends: fail2ban, ufw
+Description: self-hosted community chat (Matrix, Element, Mumble) in Docker
+ Project Escape Hatch runs a private chat home for a community on one server:
+ Matrix (Synapse) with Element Web and Element Call, Mumble voice chat with a
+ web client, and a small home page with a news blog and setup guides.
+ .
+ The package installs the Docker Compose stack to /opt/escape-hatch and asks
+ for the domain name, contact addresses and "friend code" through debconf.
+ It can then request TLS certificates, start the services and create the first
+ accounts. Use "escape-hatch" (as root) to manage it afterwards.
+ .
+ The services themselves run as Docker containers pulled from public
+ registries; this package contains only the configuration and scripts.

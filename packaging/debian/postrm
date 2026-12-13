@@ -1,0 +1,43 @@
+#!/bin/sh
+# Removing the package removes the program files, not your community's data.
+set -e
+
+if [ -e /usr/share/debconf/confmodule ]; then
+    . /usr/share/debconf/confmodule
+fi
+
+case "$1" in
+remove|purge)
+    # fail2ban rules that setup installed
+    rm -f /etc/fail2ban/jail.d/escape-hatch.local \
+          /etc/fail2ban/filter.d/escape-hatch-matrix.conf \
+          /etc/fail2ban/filter.d/escape-hatch-mumble.conf
+    if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet fail2ban 2>/dev/null; then
+        systemctl restart fail2ban >/dev/null 2>&1 || true
+    fi
+    ;;
+esac
+
+case "$1" in
+purge)
+    if command -v db_purge >/dev/null 2>&1; then
+        db_purge || true
+    fi
+    rmdir --ignore-fail-on-non-empty /opt/escape-hatch 2>/dev/null || true
+    if [ -d /opt/escape-hatch ]; then
+        echo "escape-hatch: NOT deleting /opt/escape-hatch/.env and /opt/escape-hatch/data" >&2
+        echo "escape-hatch: (your chat history, accounts, certificates and secrets)." >&2
+        echo "escape-hatch: To erase everything permanently:" >&2
+        echo "escape-hatch:     docker volume rm escape-hatch_postgres-data escape-hatch_mumble-data" >&2
+        echo "escape-hatch:     rm -rf /opt/escape-hatch" >&2
+    fi
+    ;;
+remove|upgrade|failed-upgrade|abort-install|abort-upgrade|disappear)
+    ;;
+*)
+    echo "postrm called with unknown argument '$1'" >&2
+    exit 1
+    ;;
+esac
+
+exit 0

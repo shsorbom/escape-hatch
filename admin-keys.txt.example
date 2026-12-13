@@ -1,0 +1,4 @@
+# One SSH PUBLIC key per line (never a private key). Copy to admin-keys.txt.
+# Example:
+# ssh-ed25519 AAAAC3Nza...exampleexample alice@laptop
+# ssh-ed25519 AAAAC3Nza...exampleexample bob@desktop

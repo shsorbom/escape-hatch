@@ -1,0 +1,27 @@
+# Installed to /etc/fail2ban/jail.d/escape-hatch.local by setup.sh
+# (__INSTALL_DIR__ is replaced with the real project path).
+#
+# Docker publishes container ports through the FORWARD chain, so bans must go
+# in DOCKER-USER (traffic to containers) rather than INPUT.
+
+[DEFAULT]
+bantime  = 1h
+findtime = 10m
+maxretry = 5
+
+[sshd]
+enabled = true
+
+[escape-hatch-matrix]
+enabled   = true
+filter    = escape-hatch-matrix
+logpath   = __INSTALL_DIR__/data/nginx-logs/access.log
+banaction = iptables-allports
+chain     = DOCKER-USER
+
+[escape-hatch-mumble]
+enabled   = true
+filter    = escape-hatch-mumble
+logpath   = /var/lib/docker/volumes/escape-hatch_mumble-data/_data/mumble-server.log
+banaction = iptables-allports
+chain     = DOCKER-USER

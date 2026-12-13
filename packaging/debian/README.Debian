@@ -1,0 +1,31 @@
+escape-hatch for Debian / Ubuntu
+================================
+
+Install (answers are asked through debconf):
+
+    sudo apt install ./escape-hatch_1.0.0_all.deb
+
+Unattended install with preseeded answers:
+
+    cat > answers.txt <<'EOF'
+    escape-hatch escape-hatch/domain string chat.example.net
+    escape-hatch escape-hatch/community_name string Our Group
+    escape-hatch escape-hatch/admin_email string admins@example.net
+    escape-hatch escape-hatch/contact_email string friends@example.net
+    escape-hatch escape-hatch/matrix_admin_user string admin
+    escape-hatch escape-hatch/friend_code password sunny-otter-42
+    escape-hatch escape-hatch/staging boolean false
+    escape-hatch escape-hatch/run_setup boolean true
+    EOF
+    sudo debconf-set-selections answers.txt
+    sudo DEBIAN_FRONTEND=noninteractive apt install -y ./escape-hatch_1.0.0_all.deb
+
+Day to day:
+
+    sudo escape-hatch help
+
+Files:
+    /opt/escape-hatch/.env      settings and generated secrets (root only)
+    /opt/escape-hatch/data/     chat data, certificates (back this up)
+
+Removing the package stops the services but keeps .env and data/.

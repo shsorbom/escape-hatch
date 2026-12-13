@@ -1,0 +1,163 @@
+name: escape-hatch
+
+# Project Escape Hatch - self-hosted chat for the group.
+# Run ./setup.sh rather than `docker compose up` the first time: it generates
+# secrets, renders configs, gets TLS certificates and creates the first accounts.
+
+services:
+  # ---------------------------------------------------------------- Matrix
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: synapse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run ./setup.sh first}
+      POSTGRES_DB: synapse
+      # Synapse requires C collation
+      POSTGRES_INITDB_ARGS: "--encoding=UTF-8 --lc-collate=C --lc-ctype=C"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U synapse -d synapse"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  synapse:
+    image: ghcr.io/element-hq/synapse:${SYNAPSE_TAG}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SYNAPSE_CONFIG_PATH: /data/homeserver.yaml
+    volumes:
+      - ./data/synapse:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fSs http://localhost:8008/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  element:
+    image: vectorim/element-web:${ELEMENT_TAG}
+    restart: unless-stopped
+    volumes:
+      - ./data/rendered/element-config.json:/app/config.json:ro
+
+  # ------------------------------------------- Element Call (MatrixRTC backend)
+  livekit:
+    image: livekit/livekit-server:${LIVEKIT_TAG}
+    restart: unless-stopped
+    command: ["--config", "/etc/livekit.yaml"]
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_KEY}: ${LIVEKIT_SECRET}"
+    volumes:
+      - ./livekit/livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "7881:7881/tcp"              # WebRTC over TCP (fallback)
+      - "50100-50200:50100-50200/udp" # WebRTC media
+
+  lk-jwt-service:
+    image: ghcr.io/element-hq/lk-jwt-service:${LK_JWT_TAG}
+    restart: unless-stopped
+    environment:
+      LIVEKIT_URL: wss://rtc.${DOMAIN}/livekit/sfu
+      LIVEKIT_KEY: ${LIVEKIT_KEY}
+      LIVEKIT_SECRET: ${LIVEKIT_SECRET}
+      LIVEKIT_FULL_ACCESS_HOMESERVERS: ${DOMAIN}
+    depends_on:
+      - livekit
+
+  # ---------------------------------------------------------------- Mumble
+  mumble:
+    image: mumblevoip/mumble-server:${MUMBLE_TAG}
+    restart: unless-stopped
+    environment:
+      MUMBLE_SUPERUSER_PASSWORD: ${MUMBLE_SUPERUSER_PASSWORD}
+      MUMBLE_CONFIG_SERVERPASSWORD: ${FRIEND_CODE}   # the "friend code"
+      MUMBLE_CONFIG_REGISTERNAME: ${COMMUNITY_NAME}
+      MUMBLE_CONFIG_WELCOMETEXT: "Welcome to ${COMMUNITY_NAME}! Channels: Lobby, Music, Teleconference."
+      MUMBLE_CONFIG_USERS: "50"
+      MUMBLE_CONFIG_LOGFILE: /data/mumble-server.log   # read by fail2ban
+    volumes:
+      - mumble-data:/data
+    ports:
+      - "64738:64738/tcp"
+      - "64738:64738/udp"
+
+  mumble-web:
+    # HTML5 Mumble client with websockify built in (talks to the mumble service).
+    image: rankenstein/mumble-web:${MUMBLE_WEB_TAG}
+    restart: unless-stopped
+    environment:
+      MUMBLE_SERVER: mumble:64738
+    depends_on:
+      - mumble
+
+  # DISABLED for now. To re-enable: remove the leading '# ' on the lines below, re-add
+  # the bot.DOMAIN block in nginx/templates, then `docker compose up -d`.
+  # botamusique:
+  #   # PINNED on purpose: unpinned/newer builds crash on the update-version check.
+  #   image: ${BOTAMUSIQUE_IMAGE}
+  #   restart: unless-stopped
+  #   depends_on:
+  #     - mumble
+  #   volumes:
+  #     - ./data/botamusique/config:/config
+  #     - ./data/botamusique/music:/music
+
+  # ------------------------------------------------------- Web front door
+  site:
+    build:
+      context: ./site
+      args:
+        DOMAIN: ${DOMAIN}
+        COMMUNITY_NAME: ${COMMUNITY_NAME}
+        CONTACT_EMAIL: ${CONTACT_EMAIL}
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN}
+      NGINX_ENVSUBST_FILTER: DOMAIN
+    # reload every 6h so renewed certificates are picked up
+    command: ["/bin/sh", "-c", "(while :; do sleep 6h; nginx -s reload; done) & exec /docker-entrypoint.sh nginx -g 'daemon off;'"]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/templates:/etc/nginx/templates:ro
+      - ./data/certbot/conf:/etc/letsencrypt:ro
+      - ./data/certbot/www:/var/www/certbot:ro
+      - ./data/stickerpicker:/var/www/stickers:ro
+      - ./data/nginx-logs:/var/log/nginx
+
+  certbot:
+    image: certbot/certbot:latest
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c", "trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot --quiet; sleep 12h & wait $${!}; done"]
+    volumes:
+      - ./data/certbot/conf:/etc/letsencrypt
+      - ./data/certbot/www:/var/www/certbot
+
+  # ------------------------------------------------------ Later: Minecraft
+  # minecraft:
+  #   image: itzg/minecraft-server
+  #   restart: unless-stopped
+  #   environment:
+  #     EULA: "TRUE"
+  #     MEMORY: 2G
+  #     ENABLE_WHITELIST: "TRUE"
+  #   ports:
+  #     - "25565:25565"
+  #   volumes:
+  #     - ./data/minecraft:/data
+  #   (needs more RAM on the droplet: add ~2 GB)
+
+volumes:
+  postgres-data:
+  mumble-data:

@@ -1,0 +1,13 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: escape-hatch
+
+Files: *
+Copyright: 2026 the Escape Hatch project administrators
+License: other
+ No license has been chosen for these configuration files and scripts yet;
+ all rights are reserved by the project administrators. Replace this file once
+ the group has picked a license.
+ .
+ The services this package deploys (Synapse, Element, LiveKit, Mumble, nginx,
+ PostgreSQL and others) are downloaded separately as Docker images and are
+ covered by their own licenses.

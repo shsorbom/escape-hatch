@@ -1,0 +1,22 @@
+#!/bin/sh
+# Stop the services when the package is removed (not on upgrade).
+# Data volumes are never deleted here.
+set -e
+
+case "$1" in
+remove|deconfigure)
+    if command -v docker >/dev/null 2>&1 && \
+       [ -f /opt/escape-hatch/docker-compose.yml ] && [ -f /opt/escape-hatch/.env ]; then
+        echo "escape-hatch: stopping services (data is kept)" >&2
+        (cd /opt/escape-hatch && docker compose down) >&2 || true
+    fi
+    ;;
+upgrade|failed-upgrade)
+    ;;
+*)
+    echo "prerm called with unknown argument '$1'" >&2
+    exit 1
+    ;;
+esac
+
+exit 0

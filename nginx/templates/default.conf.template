@@ -1,0 +1,258 @@
+# Rendered by the nginx image: only ${DOMAIN} is substituted.
+#
+#   DOMAIN            landing site + /.well-known
+#   chat.DOMAIN       Element Web
+#   matrix.DOMAIN     Synapse (client API only; federation closed)
+#   rtc.DOMAIN        Element Call backend (LiveKit + JWT service)
+#   voice.DOMAIN      Mumble Web
+#   stickers.DOMAIN   sticker picker widget files
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+limit_req_zone $binary_remote_addr zone=login:10m rate=30r/m;
+limit_req_status 429;
+
+server_tokens off;
+
+# Resolve backends at request time (not at startup) so that one crashed
+# container gives a 502 for ITS site instead of stopping nginx entirely.
+resolver 127.0.0.11 valid=10s ipv6=off;
+access_log /var/log/nginx/access.log;
+error_log  /var/log/nginx/error.log warn;
+
+ssl_certificate     /etc/letsencrypt/live/${DOMAIN}/fullchain.pem;
+ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;
+ssl_protocols TLSv1.2 TLSv1.3;
+ssl_session_cache shared:SSL:10m;
+ssl_session_timeout 1d;
+ssl_session_tickets off;
+
+# ------------------------------------------------------------------ port 80
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+# ------------------------------------------------------------ DOMAIN (root)
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name ${DOMAIN};
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy strict-origin-when-cross-origin always;
+
+    # Matrix client discovery. "io.element.e2ee" tells clients NOT to turn on
+    # end-to-end encryption by default (users can still enable it per room).
+    # rtc_foci tells Element Call where the LiveKit backend lives.
+    location = /.well-known/matrix/client {
+        default_type application/json;
+        add_header Access-Control-Allow-Origin * always;
+        return 200 '{
+  "m.homeserver": {"base_url": "https://matrix.${DOMAIN}"},
+  "io.element.e2ee": {
+    "default": false,
+    "secure_backup_required": false,
+    "secure_backup_setup_methods": []
+  },
+  "org.matrix.msc4143.rtc_foci": [
+    {"type": "livekit", "livekit_service_url": "https://rtc.${DOMAIN}/livekit/jwt"}
+  ]
+}';
+    }
+
+    # Needed ONLY so the call service can verify who is joining a call.
+    # This does not enable federation (see synapse/homeserver.yaml.template).
+    location = /.well-known/matrix/server {
+        default_type application/json;
+        add_header Access-Control-Allow-Origin * always;
+        return 200 '{"m.server": "matrix.${DOMAIN}:443"}';
+    }
+
+    location / {
+        set $up_site http://site:80;
+        proxy_pass $up_site;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+    }
+}
+
+# -------------------------------------------------------------- Element Web
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name chat.${DOMAIN};
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options SAMEORIGIN always;
+    add_header Referrer-Policy strict-origin-when-cross-origin always;
+    add_header Content-Security-Policy "frame-ancestors 'self'" always;
+
+    location / {
+        set $up_element http://element:80;
+        proxy_pass $up_element;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+    }
+}
+
+# ------------------------------------------------------------------ Synapse
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name matrix.${DOMAIN};
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options nosniff always;
+
+    client_max_body_size 6m;   # Synapse enforces the real 5 MB media limit
+
+    # If the login rate limit is ever hit, answer in Matrix's own error format
+    # WITH CORS headers, so Element shows "too many requests" rather than a
+    # confusing browser "NetworkError".
+    error_page 429 = @ratelimited;
+    location @ratelimited {
+        default_type application/json;
+        add_header Access-Control-Allow-Origin * always;
+        return 429 '{"errcode":"M_LIMIT_EXCEEDED","error":"Too many requests, slow down","retry_after_ms":10000}';
+    }
+
+    # Admin API is never exposed to the internet (bootstrap.sh uses the
+    # internal Docker network instead).
+    location ^~ /_synapse/admin {
+        return 404;
+    }
+
+    # Federation is closed. The ONE exception is the OpenID check that the call
+    # service makes to confirm a caller's identity.
+    location = /_matrix/federation/v1/openid/userinfo {
+        set $up_synapse_fed http://synapse:8009;
+        proxy_pass $up_synapse_fed;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+    location ^~ /_matrix/federation/ {
+        return 403;
+    }
+    location ^~ /_matrix/key/ {
+        return 403;
+    }
+
+    # Login / registration: rate-limited here, and fail2ban watches the log.
+    location ~ ^/_matrix/client/(r0|v3|v1)/(login|register)$ {
+        limit_req zone=login burst=20 nodelay;
+        set $up_synapse http://synapse:8008;
+        proxy_pass $up_synapse;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location ~ ^/(_matrix|_synapse/client) {
+        set $up_synapse http://synapse:8008;
+        proxy_pass $up_synapse;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 600s;
+    }
+
+    location = /health {
+        set $up_synapse http://synapse:8008;
+        proxy_pass $up_synapse;
+    }
+
+    location / {
+        return 404;
+    }
+}
+
+# ------------------------------------------- Element Call backend (MatrixRTC)
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name rtc.${DOMAIN};
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    location /livekit/jwt/ {
+        set $up_jwt http://lk-jwt-service:8080;
+        rewrite ^/livekit/jwt/(.*)$ /$1 break;
+        proxy_pass $up_jwt;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+    }
+
+    location /livekit/sfu/ {
+        set $up_livekit http://livekit:7880;
+        rewrite ^/livekit/sfu/(.*)$ /$1 break;
+        proxy_pass $up_livekit;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+        proxy_buffering off;
+    }
+
+    location / {
+        return 404;
+    }
+}
+
+# --------------------------------------------------------------- Mumble Web
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name voice.${DOMAIN};
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options nosniff always;
+
+    location / {
+        set $up_mumbleweb http://mumble-web:8080;
+        proxy_pass $up_mumbleweb;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_read_timeout 3600s;
+    }
+}
+
+# ----------------------------------------------------------------- Stickers
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name stickers.${DOMAIN};
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header Access-Control-Allow-Origin "https://chat.${DOMAIN}" always;
+
+    root /var/www/stickers;
+    index index.html;
+    location / {
+        try_files $uri $uri/ =404;
+    }
+}
