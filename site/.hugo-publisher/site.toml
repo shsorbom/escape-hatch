@@ -1,4 +1,4 @@
 [deploy]
 method = "push"
-branch = "build"
+branch = "live"
 liveUrl = "https://cpsc.xyz"
